@@ -1,0 +1,9 @@
+instancia,status,tempo_geracao,tempo_modelo,quantidade_lotes,Cmax
+Instância Teste 15 jobs.txt,optimal,0.0032305000349879265,0.7632826003246009,165,60.0
+Instância Teste 30 jobs.txt,optimal,0.0023336000740528107,4.468084700405598,141,165.0
+Instância Teste 50 Jobs.txt,optimal,0.03433109959587455,10.534130400046706,889,178.0
+Instância Teste 70 jobs.txt,timelimit,0.0731648001819849,301.43708810023963,2845,255.0
+Instância Teste 100 jobs.txt,timelimit,1.868909299839288,317.6561054000631,30620,1442.0
+Instância Teste 150 jobs.txt,timelimit,2.456813500262797,326.1932001002133,37905,785.0
+Instância Teste 300 jobs.txt,TIME LIMIT,,,,
+Instância Teste 500 jobs.txt,TIME LIMIT,,,,
