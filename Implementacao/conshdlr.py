@@ -1,10 +1,10 @@
 from benders import cria_sub, resolve_sub
-
 from pyscipopt import quicksum, Conshdlr, SCIP_RESULT
+import time
 
 class BendersLazyCuts(Conshdlr):
 
-    def __init__(self, master, X, theta, lotes_validos, maquinas, maquinas_familia, capacidade, T, P, familia_lote, L, logger, ub, cache_Q):
+    def __init__(self, master, X, theta, lotes_validos, maquinas, maquinas_familia, capacidade, T, P, familia_lote, L, logger, ub, cache_Q, deadline):
         
         self.master = master
         self.X = X
@@ -21,10 +21,37 @@ class BendersLazyCuts(Conshdlr):
         self.numero_cortes = 0
         self.cache_Q = cache_Q
         self.cache_LB = L
-        self.cache_UB = float("inf")
         self.ub = ub
+        self.deadline = deadline
+        solucoes_validas = {
+            U: Q for U, Q in cache_Q.items()
+            if Q is not None
+        }
+        
+        if solucoes_validas:
+        
+            self.cache_UB_U, self.cache_UB = min(
+                solucoes_validas.items(),
+                key=lambda item: item[1]
+            )
+        
+        else:
+        
+            self.cache_UB = float("inf")
+            self.cache_UB_U = None
+
+    def tempo_esgotado(self):
+
+        if time.monotonic() >= self.deadline:
+            self.master.interruptSolve()
+            return True
+
+        return False
 
     def _avalia(self, sol):
+
+        if self.tempo_esgotado():
+            return None, None, None, None
       
         x_vals = [round(self.master.getSolVal(sol, self.X[n])) for n in range(len(self.X))]
         U = tuple(n for n, v in enumerate(x_vals) if v > 0.5)
@@ -33,15 +60,29 @@ class BendersLazyCuts(Conshdlr):
             return False, U, None, None
 
         if U not in self.cache_Q:
+            if self.tempo_esgotado():
+                return False, U, None, None
+            
             sub, y, Cmax = cria_sub(self.maquinas, U, self.maquinas_familia,
                                      self.capacidade, self.T, self.P, self.familia_lote, self.ub)
-            self.cache_Q[U] = resolve_sub(sub)
+
+            if self.tempo_esgotado():
+                return False, U, None, None
+
+            Q = resolve_sub(sub, self.deadline)
+
+            if Q is None:
+                self.master.interruptSolve()
+                return False, U, None, None
+            
+            self.cache_Q[U] = Q
 
         Q = self.cache_Q[U]
         theta_val = self.master.getSolVal(sol, self.theta)
 
         if Q <= self.cache_UB:
             self.cache_UB = Q
+            self.cache_UB_U = U
 
         lb_hist = self.master.getLowerbound()
         if lb_hist >= self.cache_LB:
@@ -62,6 +103,10 @@ class BendersLazyCuts(Conshdlr):
     def _tenta_cortar(self, sol):
 
         violado, U, Q, theta_val = self._avalia(sol)
+
+        if violado is None:
+            self.master.interruptSolve()
+            return {"result": SCIP_RESULT.INFEASIBLE}
 
         if not violado:
             return {"result": SCIP_RESULT.FEASIBLE}
@@ -94,6 +139,9 @@ class BendersLazyCuts(Conshdlr):
     def conscheck(self, constraints, solution, checkintegrality, checklprows, printreason, completely):
 
         violado, *_ = self._avalia(solution)
+        if violado is None:
+            self.master.interruptSolve()
+            return {"result": SCIP_RESULT.INFEASIBLE}
         return {"result": SCIP_RESULT.INFEASIBLE if violado else SCIP_RESULT.FEASIBLE}
 
     def conslock(self, constraint, locktype, nlockspos, nlocksneg):

@@ -1,5 +1,17 @@
 from pyscipopt import Model, quicksum
 import math
+import time
+
+def aplica_limite_tempo(modelo, deadline):
+
+    restante = deadline - time.monotonic()
+
+    if restante <= 0:
+        return False
+
+    modelo.setRealParam("limits/time", restante)
+
+    return True
 
 def cria_master(lotes_validos, produtos, A, L, ub, T):
 
@@ -60,16 +72,33 @@ def cria_sub(maquinas, lotes_utilizados, maquinas_familia, capacidade, T, P, fam
     return(modelo, y, Cmax)
 
     
-def resolve_master(modelo, X, theta):
+def resolve_master(modelo, X, theta, deadline):
+
+    if not aplica_limite_tempo(modelo, deadline):
+        return None
 
     modelo.optimize()
+
+    sol = modelo.getBestSol()
+
+    if sol is None:
+        return None
+
     x_vals = [int(round(modelo.getVal(X[n]))) for n in range(len(X))]
     return(modelo.getObjVal(), modelo.getVal(theta), x_vals)
 
 
-def resolve_sub(modelo):
+def resolve_sub(modelo, deadline):
+
+    if not aplica_limite_tempo(modelo, deadline):
+        return None
 
     modelo.optimize()
+
+    sol = modelo.getBestSol()
+
+    if sol is None:
+        return None
 
     return(modelo.getObjVal())
 
