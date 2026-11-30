@@ -10,7 +10,7 @@ import time
 
 
 resultado_alns = None
-arquivo = Path(__file__).parent.parent / "Instancias" / "Instância Teste 30 jobs.txt"
+arquivo = Path(__file__).parent.parent / "Instancias" / "Instância Teste 15 jobs.txt"
     
 caminho = Path(__file__).parent.parent / "Instancias"
 arquivos = sorted(caminho.glob("*.txt"), key=lambda arquivo: arquivo.stat().st_size)
@@ -29,10 +29,13 @@ logger = configura_logger(pasta_instancia)
 if not arquivos:
     print("Nenhuma instância encontrada.")
 
+def uh_viavel(U, A, n_produtos):
+    return all(sum(A[n][i] for n in U) == 1 for i in range(n_produtos))
+
 init = time.monotonic()
 while True:
     leva += 1
-    if leva <= 3:
+    if leva <= 1:
         # for arquivo in arquivos:
         if arquivo is not None:
             print(f"\nIniciando instância: {arquivo.name}")
@@ -91,18 +94,20 @@ while True:
 
             while time.monotonic() < deadline:
 
-                Z, valor_theta, valor_x = resolve_master(master, X, theta, deadline)
+                resultado = resolve_master(master, X, theta, deadline)
+                if resultado is None:
+                    break
+                Z, valor_theta, valor_x = resultado
                 U = tuple(n for n, v in enumerate(valor_x) if v == 1)
 
-                if resultado_alns == None:
-                    ub = melhor_Q
-                elif resultado_alns < melhor_Q:
-                    ub = resultado_alns
-
+                if not uh_viavel(U, A, len(produtos)):
+                    # master convergiu para algo que não cobre todos os produtos
+                    # (não deve acontecer com a restrição do master, mas defensivo)
+                    break
+                
                 if U not in cache_Q:
                     sub, y, Cmax = cria_sub(maquinas, U, maquinas_familia, capacidade, T, P, familia_lote, resultado_alns)
                     cache_Q[U] = resolve_sub(sub, deadline)
-
                 Q = cache_Q[U]
 
                 if Z > melhor_Z:
@@ -161,23 +166,29 @@ while True:
                 )
 
                 resultado = resolve_master(master, X, theta, deadline)
+            
+            numero_cortes = cortes_lazy.numero_cortes if cortes_lazy is not None else 0
+            lower_bound = cortes_lazy.cache_LB if cortes_lazy is not None else melhor_Z
+            upper_bound = cortes_lazy.cache_UB if cortes_lazy is not None else melhor_Q
 
             if resultado is not None:
                 Z, valor_theta, valor_x = resultado
+                U_final = tuple(n for n, v in enumerate(valor_x) if v == 1)
+                if uh_viavel(U_final, A, len(produtos)):
+                    if U_final not in cache_Q:
+                        sub, _, _ = cria_sub(maquinas, U_final, maquinas_familia,
+                                             capacidade, T, P, familia_lote, resultado_alns)
+                        cache_Q[U_final] = resolve_sub(sub, deadline)
+                    Q_final = cache_Q[U_final]
+                    if Q_final is not None and Q_final < melhor_Q:
+                        melhor_Q = Q_final
+                        melhor_U = U_final
 
-            if cortes_lazy is not None:
-
-                if (
-                    cortes_lazy.cache_UB_U is not None
-                    and cortes_lazy.cache_UB < melhor_Q
-                ):
-
+            if cortes_lazy is not None and cortes_lazy.cache_UB_U is not None:
+                if uh_viavel(cortes_lazy.cache_UB_U, A, len(produtos)) \
+                   and cortes_lazy.cache_UB < melhor_Q:
                     melhor_Q = cortes_lazy.cache_UB
                     melhor_U = cortes_lazy.cache_UB_U
-
-                numero_cortes = cortes_lazy.numero_cortes 
-                lower_bound = cortes_lazy.cache_LB
-                upper_bound = cortes_lazy.cache_UB
 
             else:
 
@@ -208,7 +219,7 @@ while True:
             logger.info("=" * 60) 
             logger.info("RESULTADO FINAL") 
             logger.info("=" * 60) 
-            logger.info(f"Solução ótima: " f"theta = {melhor_Z:.2f}, " f"Q = {melhor_Q:.2f}, " f"GAP = {cortes_lazy.cache_GAP:.2f}%") 
+            logger.info(f"Melhor Solução: " f"theta = {melhor_Z:.2f}, " f"Q = {melhor_Q:.2f}, " f"GAP = {cortes_lazy.cache_GAP:.2f}%") 
             logger.info(f"Lotes selecionados: {lotes_finais}") 
             logger.info(f"Número de lotes = {len(lotes_finais)}")
             # logger.info(f"Número de iterações = {iteracao}")
@@ -228,8 +239,8 @@ while True:
                 "tempo_segundos": round(tempo_total, 6),
                 "numero_lotes": len(lotes_finais),
                 "lotes_selecionados": str(lotes_finais),
-                "Lower Bound": str(cortes_lazy.cache_LB),
-                "Upper Bound": str(cortes_lazy.cache_UB),
+                "Lower Bound": str(lower_bound),
+                "Upper Bound": str(upper_bound),
                 "Gap": str(cortes_lazy.cache_GAP)}
 
             salva_resultados_csv(arquivo_csv, dados_resultado)

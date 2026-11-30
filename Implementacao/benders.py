@@ -73,20 +73,20 @@ def cria_sub(maquinas, lotes_utilizados, maquinas_familia, capacidade, T, P, fam
 
     
 def resolve_master(modelo, X, theta, deadline):
-
     if not aplica_limite_tempo(modelo, deadline):
         return None
-
     modelo.optimize()
-
     sol = modelo.getBestSol()
-
     if sol is None:
         return None
 
-    x_vals = [int(round(modelo.getVal(X[n]))) for n in range(len(X))]
-    return(modelo.getObjVal(), modelo.getVal(theta), x_vals)
+    x_raw = [modelo.getSolVal(sol, X[n]) for n in range(len(X))]
+    # se a "melhor solução" não for inteira, o master não convergiu
+    if any(1e-6 < v < 1 - 1e-6 for v in x_raw):
+        return None
 
+    x_vals = [int(round(v)) for v in x_raw]
+    return (modelo.getObjVal(), modelo.getVal(theta), x_vals)
 
 def resolve_sub(modelo, deadline):
 

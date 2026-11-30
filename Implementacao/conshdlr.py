@@ -23,9 +23,15 @@ class BendersLazyCuts(Conshdlr):
         self.cache_LB = L
         self.ub = ub
         self.deadline = deadline
+        self.cortes_adicionados = set()
         solucoes_validas = {
             U: Q for U, Q in cache_Q.items()
             if Q is not None
+        }
+
+        solucoes_validas = {
+            U: Q for U, Q in cache_Q.items()
+            if Q is not None and self._U_valida(U)
         }
         
         if solucoes_validas:
@@ -40,6 +46,17 @@ class BendersLazyCuts(Conshdlr):
             self.cache_UB = float("inf")
             self.cache_UB_U = None
 
+    def _U_valida(self, U):
+        produtos = set()
+        for lote in self.lotes_validos:
+            produtos.update(lote)
+        cobertura = {}
+        for n in U:
+            for p in self.lotes_validos[n]:
+                cobertura[p] = cobertura.get(p, 0) + 1
+        return all(cobertura.get(p, 0) == 1 for p in produtos)
+
+
     def tempo_esgotado(self):
 
         if time.monotonic() >= self.deadline:
@@ -49,13 +66,17 @@ class BendersLazyCuts(Conshdlr):
         return False
 
     def _avalia(self, sol):
-
         if self.tempo_esgotado():
             return None, None, None, None
-      
-        x_vals = [round(self.master.getSolVal(sol, self.X[n])) for n in range(len(self.X))]
-        U = tuple(n for n, v in enumerate(x_vals) if v > 0.5)
 
+        x_raw = [self.master.getSolVal(sol, self.X[n]) for n in range(len(self.X))]
+
+        # GUARDA: pseudo-solução fracionária não é candidata
+        if any(1e-6 < v < 1 - 1e-6 for v in x_raw):
+            return False, None, None, None
+
+        x_vals = [int(round(v)) for v in x_raw]
+        U = tuple(n for n, v in enumerate(x_vals) if v == 1)
         if not U:
             return False, U, None, None
 
@@ -80,7 +101,7 @@ class BendersLazyCuts(Conshdlr):
         Q = self.cache_Q[U]
         theta_val = self.master.getSolVal(sol, self.theta)
 
-        if Q <= self.cache_UB:
+        if self._U_valida(U) and Q <= self.cache_UB:
             self.cache_UB = Q
             self.cache_UB_U = U
 
@@ -101,17 +122,19 @@ class BendersLazyCuts(Conshdlr):
         return self.theta >= (Q - self.L) * (dentro_de_U - fora_de_U) - (Q - self.L) * (len(U) - 1) + self.L
 
     def _tenta_cortar(self, sol):
-
         violado, U, Q, theta_val = self._avalia(sol)
-
         if violado is None:
             self.master.interruptSolve()
             return {"result": SCIP_RESULT.INFEASIBLE}
-
         if not violado:
             return {"result": SCIP_RESULT.FEASIBLE}
 
+        if U in self.cortes_adicionados:
+            # corte já está no master; nada a fazer
+            return {"result": SCIP_RESULT.FEASIBLE}
+
         self.master.addCons(self._corte(U, Q))
+        self.cortes_adicionados.add(U)
         self.numero_cortes += 1
         self.logger.info(
             f'''[lazy] corte {self.numero_cortes}
@@ -138,11 +161,16 @@ class BendersLazyCuts(Conshdlr):
 
     def conscheck(self, constraints, solution, checkintegrality, checklprows, printreason, completely):
 
-        violado, *_ = self._avalia(solution)
+        violado, U, Q, theta_val = self._avalia(solution)
         if violado is None:
             self.master.interruptSolve()
             return {"result": SCIP_RESULT.INFEASIBLE}
-        return {"result": SCIP_RESULT.INFEASIBLE if violado else SCIP_RESULT.FEASIBLE}
+        if violado:
+            # adiciona o corte antes de rejeitar
+            self.master.addCons(self._corte(U, Q))
+            self.numero_cortes += 1
+            return {"result": SCIP_RESULT.INFEASIBLE}
+        return {"result": SCIP_RESULT.FEASIBLE}
 
     def conslock(self, constraint, locktype, nlockspos, nlocksneg):
 
