@@ -10,7 +10,7 @@ import time
 
 
 resultado_alns = None
-arquivo = Path(__file__).parent.parent / "Instancias" / "Instância Teste 15 jobs.txt"
+# arquivo = Path(__file__).parent.parent / "Instancias" / "Instância Teste 15 jobs.txt"
     
 caminho = Path(__file__).parent.parent / "Instancias"
 arquivos = sorted(caminho.glob("*.txt"), key=lambda arquivo: arquivo.stat().st_size)
@@ -36,8 +36,8 @@ init = time.monotonic()
 while True:
     leva += 1
     if leva <= 1:
-        # for arquivo in arquivos:
-        if arquivo is not None:
+        for arquivo in arquivos:
+        # if arquivo is not None:
             print(f"\nIniciando instância: {arquivo.name}")
 
             logger.info("Iniciando leitura de arquivo...")
